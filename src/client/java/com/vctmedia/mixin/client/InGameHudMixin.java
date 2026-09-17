@@ -58,11 +58,10 @@ public abstract class InGameHudMixin {
 	}
 
 	private void renderEffectsAndOverlays(DrawContext context, RenderTickCounter tickCounter, MinecraftClient client) {
-		// 1. Dibuja el Video
-		MediaOverlay.render(context, tickCounter);
 		TextOverlayRenderer.render(context, tickCounter);
 
-		// 2. Dibuja el Fade (pantalla negra) por encima del video Y del HUD
+		MediaOverlay.render(context, tickCounter);
+
 		if (FadeManager.isFading) {
 			float alpha = FadeManager.getFadeAlpha();
 			if (alpha > 0.0f) {
@@ -70,7 +69,7 @@ public abstract class InGameHudMixin {
 			}
 		}
 
-		// 3. Fade del shader: transicion suave desde negro al activar un shader
+		// 4. Fade del shader: transicion suave desde negro al activar un shader
 		float shaderFade = ShaderManager.getFadeAlpha();
 		if (shaderFade > 0.0f) {
 			FadeRenderer.render(context, client, shaderFade);

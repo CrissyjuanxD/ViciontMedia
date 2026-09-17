@@ -26,6 +26,7 @@ import org.lwjgl.glfw.GLFW;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 
 public class ViciontMediaClient implements ClientModInitializer {
     public static final Path MEDIA_DIR = FabricLoader.getInstance().getConfigDir().resolve("vctmedia_playback");
@@ -34,6 +35,33 @@ public class ViciontMediaClient implements ClientModInitializer {
 
     public static KeyBinding cycleShaderKey;
     public static KeyBinding toggleShaderKey;
+
+    /** Los 9 puntos cardinales validos para textos y para media. */
+    public static final List<String> POSITIONS = Arrays.asList(
+            "topleft", "topcenter", "topright",
+            "left", "center", "right",
+            "bottomleft", "bottomcenter", "bottomright"
+    );
+
+    public static final List<String> TEXT_ANIMATIONS = Arrays.asList(
+            "default", "fade", "izquierda", "derecha", "arriba", "abajo"
+    );
+
+    /** Sugerencias de fondo: color, sin fondo, o textura .png de textures/hudtext/. */
+    public static final List<String> BG_SUGGESTIONS = Arrays.asList(
+            "none", "transparent", "#000000", "#FFFFFF"
+    );
+
+    /** En /vctextedit, "-" significa "conserva el valor actual". */
+    private static int parseKeepInt(String raw) {
+        if (raw == null || raw.isEmpty() || raw.equals(TextOrchestrator.KEEP)) return TextOrchestrator.KEEP_INT;
+        try { return Integer.parseInt(raw); } catch (NumberFormatException e) { return TextOrchestrator.KEEP_INT; }
+    }
+
+    private static long parseKeepLong(String raw) {
+        if (raw == null || raw.isEmpty() || raw.equals(TextOrchestrator.KEEP)) return TextOrchestrator.KEEP_DURATION;
+        try { return Long.parseLong(raw); } catch (NumberFormatException e) { return TextOrchestrator.KEEP_DURATION; }
+    }
 
     @Override
     public void onInitializeClient() {
@@ -70,17 +98,39 @@ public class ViciontMediaClient implements ClientModInitializer {
                     case 3:
                         MediaOrchestrator.stopSpecific(payload.pathOrUrl());
                         break;
+                    // TEXTO NUEVO: pathOrUrl = animacion, soundId = id del texto.
                     case 4:
-                        TextOrchestrator.addText(payload.bgColor(), (int) payload.duration(), payload.pos(), payload.text(), payload.size(), payload.pathOrUrl(), payload.isOverlay());
+                        TextOrchestrator.addText(
+                                payload.soundId(),
+                                payload.pathOrUrl(),
+                                payload.bgColor(),
+                                payload.duration(),
+                                payload.pos(),
+                                payload.size(),
+                                payload.text());
                         break;
                     case 5:
-                        TextOrchestrator.removeTextByContent(payload.text());
+                        TextOrchestrator.removeText(payload.text());
                         break;
                     case 6:
                         ShaderManager.loadShader(payload.pathOrUrl());
                         break;
                     case 7:
                         ShaderManager.removeShader(payload.pathOrUrl());
+                        break;
+                    // EDITAR TEXTO EXISTENTE (sustituye al viejo "sync").
+                    case 8:
+                        TextOrchestrator.editText(
+                                payload.soundId(),
+                                payload.pathOrUrl(),
+                                payload.bgColor(),
+                                payload.duration(),
+                                payload.pos(),
+                                payload.size(),
+                                payload.text());
+                        break;
+                    case 9:
+                        TextOrchestrator.clearAll();
                         break;
                 }
             });
@@ -97,15 +147,23 @@ public class ViciontMediaClient implements ClientModInitializer {
         };
 
         SuggestionProvider<FabricClientCommandSource> POS_SUGGESTIONS = (context, builder) -> {
-            return CommandSource.suggestMatching(Arrays.asList("topleft", "topright", "bottomleft", "bottomright", "center"), builder);
+            return CommandSource.suggestMatching(POSITIONS, builder);
         };
 
         SuggestionProvider<FabricClientCommandSource> FADE_SUGGESTIONS = (context, builder) -> {
             return CommandSource.suggestMatching(Arrays.asList("fadeon", "fadeoff"), builder);
         };
 
-        SuggestionProvider<FabricClientCommandSource> ACTIVE_TEXTS_SUGGESTIONS = (context, builder) -> {
-            return CommandSource.suggestMatching(TextOrchestrator.getActiveTextStrings(), builder);
+        SuggestionProvider<FabricClientCommandSource> ANIM_SUGGESTIONS = (context, builder) -> {
+            return CommandSource.suggestMatching(TEXT_ANIMATIONS, builder);
+        };
+
+        SuggestionProvider<FabricClientCommandSource> BG_SUGGESTIONS_PROVIDER = (context, builder) -> {
+            return CommandSource.suggestMatching(BG_SUGGESTIONS, builder);
+        };
+
+        SuggestionProvider<FabricClientCommandSource> ACTIVE_TEXT_IDS_SUGGESTIONS = (context, builder) -> {
+            return CommandSource.suggestMatching(TextOrchestrator.getActiveTextIds(), builder);
         };
 
         SuggestionProvider<FabricClientCommandSource> SHADER_SUGGESTIONS = (context, builder) -> {
@@ -140,7 +198,7 @@ public class ViciontMediaClient implements ClientModInitializer {
             dispatcher.register(ClientCommandManager.literal("vctmedia")
                     .then(ClientCommandManager.argument("duracion", LongArgumentType.longArg())
                             .then(ClientCommandManager.argument("size", IntegerArgumentType.integer())
-                                    .then(ClientCommandManager.argument("pos", StringArgumentType.word())
+                                    .then(ClientCommandManager.argument("pos", StringArgumentType.word()).suggests(POS_SUGGESTIONS)
                                             .then(ClientCommandManager.argument("opacity", IntegerArgumentType.integer(0, 100))
                                                     .then(ClientCommandManager.argument("overlay", BoolArgumentType.bool())
                                                             .then(ClientCommandManager.argument("fade", StringArgumentType.word()).suggests(FADE_SUGGESTIONS)
@@ -190,7 +248,7 @@ public class ViciontMediaClient implements ClientModInitializer {
                     .then(ClientCommandManager.argument("nombre", StringArgumentType.string())
                             .then(ClientCommandManager.argument("duracion", LongArgumentType.longArg())
                                     .then(ClientCommandManager.argument("size", IntegerArgumentType.integer())
-                                            .then(ClientCommandManager.argument("pos", StringArgumentType.word())
+                                            .then(ClientCommandManager.argument("pos", StringArgumentType.word()).suggests(POS_SUGGESTIONS)
                                                     .then(ClientCommandManager.argument("opacity", IntegerArgumentType.integer(0, 100))
                                                             .then(ClientCommandManager.argument("overlay", BoolArgumentType.bool())
                                                                     .executes(context -> {
@@ -226,39 +284,81 @@ public class ViciontMediaClient implements ClientModInitializer {
                         return 1;
                     })));
 
-            // VCTEXT - MODIFICADO CON EL ARGUMENTO SYNC AL FINAL
+            // VCTEXT — crea un texto con id. Ya no existe el argumento "sync":
+            // para actualizarlo sin reiniciar su animacion se usa /vctextedit.
+            // bgcolor acepta hex, none/transparent, o un "archivo.png" de textures/hudtext/.
             dispatcher.register(ClientCommandManager.literal("vctext")
-                    .then(ClientCommandManager.argument("size", IntegerArgumentType.integer())
-                            .then(ClientCommandManager.argument("animacion", StringArgumentType.string()).suggests((context, builder) -> CommandSource.suggestMatching(Arrays.asList("default", "fade", "izquierda", "derecha", "arriba", "abajo"), builder))
-                                    .then(ClientCommandManager.argument("bgcolor", StringArgumentType.string())
-                                            .then(ClientCommandManager.argument("tiempo", IntegerArgumentType.integer(1))
-                                                    .then(ClientCommandManager.argument("pos", StringArgumentType.string()).suggests(POS_SUGGESTIONS)
-                                                            .then(ClientCommandManager.argument("sync", BoolArgumentType.bool())
+                    .then(ClientCommandManager.argument("id", StringArgumentType.string())
+                            .then(ClientCommandManager.argument("size", IntegerArgumentType.integer())
+                                    .then(ClientCommandManager.argument("animacion", StringArgumentType.string()).suggests(ANIM_SUGGESTIONS)
+                                            .then(ClientCommandManager.argument("bgcolor", StringArgumentType.string()).suggests(BG_SUGGESTIONS_PROVIDER)
+                                                    .then(ClientCommandManager.argument("tiempo", IntegerArgumentType.integer(1))
+                                                            .then(ClientCommandManager.argument("pos", StringArgumentType.string()).suggests(POS_SUGGESTIONS)
                                                                     .then(ClientCommandManager.argument("texto", StringArgumentType.greedyString())
                                                                             .executes(context -> {
+                                                                                String id = StringArgumentType.getString(context, "id");
                                                                                 int size = IntegerArgumentType.getInteger(context, "size");
                                                                                 String anim = StringArgumentType.getString(context, "animacion");
                                                                                 String bgColor = StringArgumentType.getString(context, "bgcolor");
                                                                                 int duration = IntegerArgumentType.getInteger(context, "tiempo");
                                                                                 String pos = StringArgumentType.getString(context, "pos");
-                                                                                boolean sync = BoolArgumentType.getBool(context, "sync");
                                                                                 String text = StringArgumentType.getString(context, "texto");
 
-                                                                                TextOrchestrator.addText(bgColor, duration, pos, text, size, anim, sync);
-                                                                                context.getSource().sendFeedback(Text.literal("§a[ViciontMedia] §fTexto mostrado en " + pos));
+                                                                                TextOrchestrator.addText(id, anim, bgColor, duration, pos, size, text);
+                                                                                context.getSource().sendFeedback(Text.literal("§a[ViciontMedia] §fTexto §e" + id + " §fmostrado en " + pos));
                                                                                 return 1;
                                                                             })))))))));
 
+            // VCTEXTEDIT — edita un texto YA visible sin recrearlo. "-" = no cambiar.
+            dispatcher.register(ClientCommandManager.literal("vctextedit")
+                    .then(ClientCommandManager.argument("id", StringArgumentType.string()).suggests(ACTIVE_TEXT_IDS_SUGGESTIONS)
+                            .then(ClientCommandManager.argument("size", StringArgumentType.string())
+                                    .then(ClientCommandManager.argument("animacion", StringArgumentType.string()).suggests(ANIM_SUGGESTIONS)
+                                            .then(ClientCommandManager.argument("bgcolor", StringArgumentType.string()).suggests(BG_SUGGESTIONS_PROVIDER)
+                                                    .then(ClientCommandManager.argument("tiempo", StringArgumentType.string())
+                                                            .then(ClientCommandManager.argument("pos", StringArgumentType.string()).suggests(POS_SUGGESTIONS)
+                                                                    .executes(context -> runEdit(context, TextOrchestrator.KEEP))
+                                                                    .then(ClientCommandManager.argument("texto", StringArgumentType.greedyString())
+                                                                            .executes(context -> runEdit(context, StringArgumentType.getString(context, "texto")))))))))));
+
             // VCTEXTDEL
             dispatcher.register(ClientCommandManager.literal("vctextdel")
-                    .then(ClientCommandManager.argument("textoActivo", StringArgumentType.greedyString())
-                            .suggests(ACTIVE_TEXTS_SUGGESTIONS)
+                    .then(ClientCommandManager.argument("idOtexto", StringArgumentType.greedyString())
+                            .suggests((context, builder) -> {
+                                var ids = TextOrchestrator.getActiveTextIds();
+                                ids.addAll(TextOrchestrator.getActiveTextStrings());
+                                return CommandSource.suggestMatching(ids, builder);
+                            })
                             .executes(context -> {
-                                String textToRemove = StringArgumentType.getString(context, "textoActivo");
-                                TextOrchestrator.removeTextByContent(textToRemove);
-                                context.getSource().sendFeedback(Text.literal("§c[ViciontMedia] §fTexto eliminado: " + textToRemove));
+                                String target = StringArgumentType.getString(context, "idOtexto");
+                                TextOrchestrator.removeText(target);
+                                context.getSource().sendFeedback(Text.literal("§c[ViciontMedia] §fTexto eliminado: " + target));
                                 return 1;
                             })));
+
+            // VCTEXTCLEAR
+            dispatcher.register(ClientCommandManager.literal("vctextclear")
+                    .executes(context -> {
+                        TextOrchestrator.clearAll();
+                        context.getSource().sendFeedback(Text.literal("§c[ViciontMedia] §fTodos los textos han sido eliminados."));
+                        return 1;
+                    }));
+
+            // VCTEXTLIST — util para saber que ids hay vivos.
+            dispatcher.register(ClientCommandManager.literal("vctextlist")
+                    .executes(context -> {
+                        var texts = TextOrchestrator.getActiveTexts();
+                        if (texts.isEmpty()) {
+                            context.getSource().sendFeedback(Text.literal("§6[ViciontMedia] §fNo hay textos activos."));
+                            return 1;
+                        }
+                        context.getSource().sendFeedback(Text.literal("§6[ViciontMedia] §fTextos activos:"));
+                        for (var t : texts) {
+                            String fondo = t.bgTexture != null ? t.bgRaw : (t.isTransparent ? "none" : "#" + String.format("%06X", t.bgColor));
+                            context.getSource().sendFeedback(Text.literal("§7- §e" + t.id + " §7[" + t.pos + ", " + t.animation + ", bg=" + fondo + "] §f" + t.originalText));
+                        }
+                        return 1;
+                    }));
 
             // VCTSS Y VCTSSRM
             dispatcher.register(ClientCommandManager.literal("vctss")
@@ -282,5 +382,22 @@ public class ViciontMediaClient implements ClientModInitializer {
                             })));
 
         });
+    }
+
+    private static int runEdit(com.mojang.brigadier.context.CommandContext<FabricClientCommandSource> context, String text) {
+        String id = StringArgumentType.getString(context, "id");
+        int size = parseKeepInt(StringArgumentType.getString(context, "size"));
+        String anim = StringArgumentType.getString(context, "animacion");
+        String bgColor = StringArgumentType.getString(context, "bgcolor");
+        long duration = parseKeepLong(StringArgumentType.getString(context, "tiempo"));
+        String pos = StringArgumentType.getString(context, "pos");
+
+        boolean edited = TextOrchestrator.editText(id, anim, bgColor, duration, pos, size, text);
+        if (edited) {
+            context.getSource().sendFeedback(Text.literal("§a[ViciontMedia] §fTexto §e" + id + " §factualizado sin reiniciar su animación."));
+        } else {
+            context.getSource().sendFeedback(Text.literal("§c[ViciontMedia] §fNo hay ningún texto activo con el id §e" + id + "§f."));
+        }
+        return 1;
     }
 }

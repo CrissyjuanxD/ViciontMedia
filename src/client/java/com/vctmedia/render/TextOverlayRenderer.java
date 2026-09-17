@@ -38,6 +38,15 @@ public class TextOverlayRenderer {
         return (r << 16) | (g << 8) | b;
     }
 
+    private static boolean isSlide(String animation) {
+        return animation.equals("izquierda") || animation.equals("derecha")
+                || animation.equals("arriba") || animation.equals("abajo");
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
+    }
+
     public static void render(DrawContext context, RenderTickCounter tickCounter) {
         var texts = TextOrchestrator.getActiveTexts();
         if (texts.isEmpty()) return;
@@ -60,7 +69,8 @@ public class TextOverlayRenderer {
         long elapsed = now - data.startTime;
         long timeLeft = data.endTime - now;
 
-        if (overrideX != -1 && overrideY != -1) {
+        boolean isPreview = overrideX != -1 && overrideY != -1;
+        if (isPreview) {
             elapsed = 5000;
             timeLeft = 5000;
         }
@@ -70,20 +80,23 @@ public class TextOverlayRenderer {
         float alphaFactor = 1.0f;
         float slideProgress = 1.0f;
 
+        // entryLocked = el texto fue editado despues de entrar: su animacion de entrada
+        // ya no se vuelve a reproducir, solo cuenta la de salida.
+        boolean entryDone = data.entryLocked || isPreview;
+
         if (data.animation.equals("default")) {
-            float animOut = Math.max(0.0f, Math.min(timeLeft, 500.0f) / 500.0f);
-            alphaFactor = animOut;
+            alphaFactor = clamp01(timeLeft / 500.0f);
         } else if (data.animation.equals("fade")) {
-            float animIn = Math.max(0.0f, Math.min(elapsed, 1000.0f) / 1000.0f);
-            float animOut = Math.max(0.0f, Math.min(timeLeft, 1000.0f) / 1000.0f);
+            float animIn = entryDone ? 1.0f : clamp01(elapsed / 1000.0f);
+            float animOut = clamp01(timeLeft / 1000.0f);
             alphaFactor = Math.min(animIn, animOut);
-        } else if (data.animation.equals("izquierda") || data.animation.equals("derecha") || data.animation.equals("arriba") || data.animation.equals("abajo")) {
-            float animIn = Math.max(0.0f, Math.min(elapsed, 600.0f) / 600.0f);
-            float animOut = Math.max(0.0f, Math.min(timeLeft, 500.0f) / 500.0f);
+        } else if (isSlide(data.animation)) {
+            float animIn = entryDone ? 1.0f : clamp01(elapsed / 600.0f);
+            float animOut = clamp01(timeLeft / 500.0f);
 
             if (animIn < 1.0f) {
                 float t = animIn;
-                slideProgress = 1.0f + 1.8f * (float)Math.pow(t - 1.0f, 3) + 1.2f * (float)Math.pow(t - 1.0f, 2);
+                slideProgress = 1.0f + 1.8f * (float) Math.pow(t - 1.0f, 3) + 1.2f * (float) Math.pow(t - 1.0f, 2);
             } else if (animOut < 1.0f) {
                 float t = animOut;
                 slideProgress = t * t * t;
@@ -91,7 +104,7 @@ public class TextOverlayRenderer {
             alphaFactor = Math.min(animIn * 4.0f, animOut * 4.0f);
         }
 
-        alphaFactor = Math.max(0.0f, Math.min(1.0f, alphaFactor));
+        alphaFactor = clamp01(alphaFactor);
         if (alphaFactor <= 0.01f) return;
 
         context.getMatrices().pushMatrix();
@@ -138,20 +151,33 @@ public class TextOverlayRenderer {
         float boxWidth = maxLineWidth + (padding * 2);
         float boxHeight = totalHeight + (padding * 2);
 
-        float x = 0, y = 0;
+        float x, y;
         int margin = 5;
 
-        if (overrideX != -1 && overrideY != -1) {
+        if (isPreview) {
             x = overrideX;
             y = overrideY;
         } else {
+            // Los 9 puntos cardinales. TextOrchestrator.normalizePos() ya resolvio los alias.
+            float centerX = (virtualScreenWidth - boxWidth) / 2.0f;
+            float centerY = (virtualScreenHeight - boxHeight) / 2.0f;
+            float rightX = virtualScreenWidth - boxWidth - margin;
+            float bottomY = virtualScreenHeight - boxHeight - margin;
+
             switch (data.pos) {
-                case "topleft": x = margin; y = margin; break;
-                case "topright": x = virtualScreenWidth - boxWidth - margin; y = margin; break;
-                case "bottomleft": x = margin; y = virtualScreenHeight - boxHeight - margin; break;
-                case "bottomright": x = virtualScreenWidth - boxWidth - margin; y = virtualScreenHeight - boxHeight - margin; break;
-                case "center": x = (virtualScreenWidth - boxWidth) / 2.0f; y = (virtualScreenHeight - boxHeight) / 2.0f; break;
+                case "topleft":      x = margin;  y = margin;  break;
+                case "topcenter":    x = centerX; y = margin;  break;
+                case "topright":     x = rightX;  y = margin;  break;
+                case "left":         x = margin;  y = centerY; break;
+                case "center":       x = centerX; y = centerY; break;
+                case "right":        x = rightX;  y = centerY; break;
+                case "bottomleft":   x = margin;  y = bottomY; break;
+                case "bottomcenter": x = centerX; y = bottomY; break;
+                case "bottomright":  x = rightX;  y = bottomY; break;
                 default:
+                    // Porcentaje libre "x,y" respecto al centro de la caja.
+                    x = centerX;
+                    y = centerY;
                     if (data.pos.contains(",")) {
                         String[] parts = data.pos.split(",");
                         try {
@@ -160,8 +186,6 @@ public class TextOverlayRenderer {
                             x = virtualScreenWidth * (percentX / 100.0f) - (boxWidth / 2.0f);
                             y = virtualScreenHeight * (percentY / 100.0f) - (boxHeight / 2.0f);
                         } catch (NumberFormatException ignored) {}
-                    } else {
-                        x = (virtualScreenWidth - boxWidth) / 2.0f; y = (virtualScreenHeight - boxHeight) / 2.0f;
                     }
                     break;
             }

@@ -1,55 +1,41 @@
 {
   "targets": {
-    "swap": {}
+    "swap": {},
+    "previous": { "persistent": true }
   },
   "passes": [
     {
       "vertex_shader": "minecraft:core/screenquad",
       "fragment_shader": "viciontmedia:color_convolve",
-      "inputs": [
-        {
-          "sampler_name": "In",
-          "target": "minecraft:main"
-        }
-      ],
+      "inputs": [{ "sampler_name": "In", "target": "minecraft:main" }],
       "output": "swap"
     },
     {
       "vertex_shader": "minecraft:core/screenquad",
       "fragment_shader": "viciontmedia:phosphor",
       "inputs": [
-        {
-          "sampler_name": "In",
-          "target": "swap"
-        },
-        {
-          "sampler_name": "Prev",
-          "target": "previous"
-        }
+        { "sampler_name": "In", "target": "swap" },
+        { "sampler_name": "Prev", "target": "previous" }
       ],
       "output": "minecraft:main"
     },
     {
       "vertex_shader": "minecraft:core/screenquad",
       "fragment_shader": "viciontmedia:deconverge",
-      "inputs": [
-        {
-          "sampler_name": "In",
-          "target": "minecraft:main"
-        }
-      ],
+      "inputs": [{ "sampler_name": "In", "target": "minecraft:main" }],
       "output": "swap"
     },
     {
       "vertex_shader": "minecraft:core/screenquad",
       "fragment_shader": "viciontmedia:blit",
-      "inputs": [
-        {
-          "sampler_name": "In",
-          "target": "swap"
-        }
-      ],
+      "inputs": [{ "sampler_name": "In", "target": "swap" }],
       "output": "minecraft:main"
+    },
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "viciontmedia:blit",
+      "inputs": [{ "sampler_name": "In", "target": "swap" }],
+      "output": "previous"
     }
   ]
 }

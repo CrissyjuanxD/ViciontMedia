@@ -14,8 +14,11 @@ out vec4 fragColor;
 void main() {
     vec2 oneTexel = 1.0 / InSize;
 
-    vec3 ConvergeX = vec3(-4.0, 0.0, 3.0);
-    vec3 ConvergeY = vec3(0.0, -4.0, 3.0);
+    // Baja este valor para suavizar el efecto (0.0 = sin deconverge, 1.0 = original)
+    float Intensity = 0.45;
+
+    vec3 ConvergeX = vec3(-4.0, 0.0, 3.0) * Intensity;
+    vec3 ConvergeY = vec3(0.0, -4.0, 3.0) * Intensity;
     vec3 RadialConvergeX = vec3(1.0, 1.0, 1.0);
     vec3 RadialConvergeY = vec3(1.0, 1.0, 1.0);
 

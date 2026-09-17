@@ -33,8 +33,6 @@ public class ShaderManager {
 
     @Nullable
     private static PostEffectProcessor currentShader;
-    @Nullable
-    private static PostEffectProcessor savePreviousEffect;
     private static boolean isEnabled = false;
     private static int shaderIndex = 0;
 
@@ -42,12 +40,9 @@ public class ShaderManager {
     private static final long SHADER_FADE_DURATION = 800;
 
     private static final Set<String> FADE_SHADERS = Set.of("anim_sobel");
-    private static final Set<String> PREV_BUFFER_SHADERS = Set.of("phosphor", "confusion");
 
     @Nullable
     private static Framebuffer swapBuffer;
-    @Nullable
-    private static Framebuffer previousBuffer;
     @Nullable
     private static String currentShaderName = null;
 
@@ -102,17 +97,6 @@ public class ShaderManager {
                     shaderFadeStartMs = 0;
                 }
 
-                if (PREV_BUFFER_SHADERS.contains(name)) {
-                    try {
-                        savePreviousEffect = client.getShaderLoader()
-                                .loadPostEffect(ViciontMedia.id("save_previous"), DefaultFramebufferSet.MAIN_ONLY);
-                    } catch (Exception ignored) {
-                        savePreviousEffect = null;
-                    }
-                } else {
-                    savePreviousEffect = null;
-                }
-
             } catch (Exception e) {
                 System.err.println("[ViciontMedia] Error al cargar el shader '" + name + "': " + e.getMessage());
                 e.printStackTrace();
@@ -121,7 +105,26 @@ public class ShaderManager {
         });
     }
 
+    /**
+     * Apaga el shader activo.
+     *
+     * <p>Solo hace algo si nos piden apagar EL shader que esta puesto, o si es un apagado
+     * general ({@code null} / "none" / "off"). Antes se ignoraba el nombre, asi que un
+     * {@code removeShader("blood")} apagaba tambien un "confusion" que estuviera activo:
+     * al limpiar efectos de pocion (un totem, por ejemplo) cada efecto custom mandaba su
+     * propio remove y se llevaba por delante el shader de los demas.
+     */
     public static void removeShader(String name) {
+        boolean apagadoGeneral = name == null
+                || name.equalsIgnoreCase("none")
+                || name.equalsIgnoreCase("off")
+                || name.equalsIgnoreCase("normal");
+
+        if (!apagadoGeneral && currentShaderName != null && !name.equalsIgnoreCase(currentShaderName)) {
+            // Nos piden quitar otro shader distinto al que hay puesto: no tocamos nada.
+            return;
+        }
+
         isEnabled = false;
         shaderFadeStartMs = 0;
         currentShaderName = null;
@@ -129,7 +132,6 @@ public class ShaderManager {
             // FIX: Eliminado try { currentShader.close(); } para no romper la caché
             currentShader = null;
         }
-        savePreviousEffect = null;
     }
 
     private static Identifier getShaderIdentifier(String name) {
@@ -158,15 +160,6 @@ public class ShaderManager {
             swapBuffer = new SimpleFramebuffer("swap", width, height, true);
         }
 
-        if (previousBuffer == null
-                || previousBuffer.textureWidth != width
-                || previousBuffer.textureHeight != height) {
-            if (previousBuffer != null) {
-                previousBuffer.delete();
-            }
-            previousBuffer = new SimpleFramebuffer("previous", width, height, true);
-        }
-
         FrameGraphBuilder builder = new FrameGraphBuilder();
 
         PostEffectProcessor.FramebufferSet framebufferSet = new PostEffectProcessor.FramebufferSet() {
@@ -179,10 +172,6 @@ public class ShaderManager {
                 Handle<Framebuffer> swap = builder.createObjectNode("swap", swapBuffer);
                 map.put(ViciontMedia.id("swap"), swap);
                 map.put(Identifier.of("minecraft", "swap"), swap);
-
-                Handle<Framebuffer> previous = builder.createObjectNode("previous", previousBuffer);
-                map.put(ViciontMedia.id("previous"), previous);
-                map.put(Identifier.of("minecraft", "previous"), previous);
             }
 
             @Override
@@ -199,10 +188,6 @@ public class ShaderManager {
         try {
             currentShader.render(builder, width, height, framebufferSet);
 
-            if (savePreviousEffect != null) {
-                savePreviousEffect.render(builder, width, height, framebufferSet);
-            }
-
             if (renderer instanceof GameRendererPoolAccessor accessor) {
                 ObjectAllocator allocator = accessor.getPool();
                 builder.run(allocator);
@@ -215,7 +200,6 @@ public class ShaderManager {
                 // FIX: Eliminado try { currentShader.close(); } para evitar romper la caché en caso de fallo
                 currentShader = null;
             }
-            savePreviousEffect = null;
         }
     }
 
@@ -237,10 +221,6 @@ public class ShaderManager {
         if (swapBuffer != null) {
             swapBuffer.delete();
             swapBuffer = new SimpleFramebuffer("swap", width, height, true);
-        }
-        if (previousBuffer != null) {
-            previousBuffer.delete();
-            previousBuffer = new SimpleFramebuffer("previous", width, height, true);
         }
     }
 
