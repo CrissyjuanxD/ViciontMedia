@@ -14,6 +14,14 @@ public class MediaOrchestrator {
     private static final List<AbstractMedia> activeMedias = new CopyOnWriteArrayList<>();
 
     public static void process(String url, String soundId, long duration, int size, String pos, int opacity, boolean isOverlay, boolean useFade) {
+        process(url, soundId, duration, size, pos, opacity, isOverlay, useFade, 0, 0);
+    }
+
+    /**
+     * @param fadeInTicks  ticks que tarda en aparecer (20 = 1 s). 0 = aparece de golpe.
+     * @param fadeOutTicks ticks que tarda en desaparecer al final. 0 = desaparece de golpe.
+     */
+    public static void process(String url, String soundId, long duration, int size, String pos, int opacity, boolean isOverlay, boolean useFade, int fadeInTicks, int fadeOutTicks) {
         String lower = url.toLowerCase();
 
         boolean isImage = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".gif");
@@ -40,6 +48,11 @@ public class MediaOrchestrator {
             media = new ImageMedia(url, soundId, duration, size, pos, opacity, isOverlay, useFade);
         } else {
             media = new VideoMedia(url, soundId, duration, size, pos, opacity, isOverlay, useFade);
+        }
+
+        // Los GIF no usan el fundido por ticks: se quedan con su logica de siempre.
+        if (!lower.endsWith(".gif")) {
+            media.setTickFade(fadeInTicks, fadeOutTicks);
         }
 
         activeMedias.add(media);

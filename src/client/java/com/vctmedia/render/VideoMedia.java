@@ -168,6 +168,19 @@ public class VideoMedia extends AbstractMedia {
     }
 
     @Override
+    protected long getRemainingMs() {
+        long base = super.getRemainingMs();
+        if (base >= 0) return base;
+
+        // Sin duracion fija: el video acaba cuando acaba el archivo.
+        if (player != null && maxLoops == -1) {
+            long durationMs = player.duration();
+            if (durationMs > 0) return Math.max(0, durationMs - player.time());
+        }
+        return -1;
+    }
+
+    @Override
     protected boolean checkSpecificExpired() {
         if (loadFailed) return true;
         if (mrl != null && !mrl.status().loaded() && startTime == -1) {

@@ -46,7 +46,7 @@ public class VolumeManager {
             float x = virtualScreenWidth - textWidth - 10;
             float y = virtualScreenHeight - textHeight - 10;
 
-            context.drawTextWithShadow(client.textRenderer, text, (int)x, (int)y, 0xFFFFFF);
+            context.drawTextWithShadow(client.textRenderer, text, (int)x, (int)y, 0xFFFFFFFF);
 
             context.getMatrices().popMatrix();
         }

@@ -71,6 +71,11 @@ public class MediaOverlay {
                 cache.wrapper.updateTexture(textureId, mediaWidth, mediaHeight);
 
                 float alpha = media.opacity / 100.0f;
+
+                if (media.fadeInTicks > 0 || media.fadeOutTicks > 0) {
+                    media.markFirstFrame();
+                    alpha *= media.getTickFadeAlpha();
+                }
                 // Usamos ARGB puro para no perder el color
                 int color = ((int)(alpha * 255.0f) & 0xFF) << 24 | 0xFFFFFF;
 

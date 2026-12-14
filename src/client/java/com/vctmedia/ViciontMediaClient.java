@@ -89,16 +89,17 @@ public class ViciontMediaClient implements ClientModInitializer {
                     case 0:
                         MediaOrchestrator.stopAll();
                         break;
-                    case 1:
-                        MediaOrchestrator.process(payload.pathOrUrl(), payload.soundId(), payload.duration(), payload.size(), payload.pos(), payload.opacity(), payload.isOverlay(), payload.useFade());
+                    case 1: {
+                        FadeSpec ticks = FadeSpec.parseTicks(payload.bgColor());
+                        MediaOrchestrator.process(payload.pathOrUrl(), payload.soundId(), payload.duration(), payload.size(), payload.pos(), payload.opacity(), payload.isOverlay(), payload.useFade(), ticks.inTicks(), ticks.outTicks());
                         break;
+                    }
                     case 2:
                         MediaOrchestrator.edit(payload.pathOrUrl(), payload.duration(), payload.size(), payload.pos(), payload.opacity(), payload.isOverlay());
                         break;
                     case 3:
                         MediaOrchestrator.stopSpecific(payload.pathOrUrl());
                         break;
-                    // TEXTO NUEVO: pathOrUrl = animacion, soundId = id del texto.
                     case 4:
                         TextOrchestrator.addText(
                                 payload.soundId(),
@@ -118,7 +119,6 @@ public class ViciontMediaClient implements ClientModInitializer {
                     case 7:
                         ShaderManager.removeShader(payload.pathOrUrl());
                         break;
-                    // EDITAR TEXTO EXISTENTE (sustituye al viejo "sync").
                     case 8:
                         TextOrchestrator.editText(
                                 payload.soundId(),
@@ -151,7 +151,7 @@ public class ViciontMediaClient implements ClientModInitializer {
         };
 
         SuggestionProvider<FabricClientCommandSource> FADE_SUGGESTIONS = (context, builder) -> {
-            return CommandSource.suggestMatching(Arrays.asList("fadeon", "fadeoff"), builder);
+            return CommandSource.suggestMatching(Arrays.asList("fadeon", "fadeoff", "20_20"), builder);
         };
 
         SuggestionProvider<FabricClientCommandSource> ANIM_SUGGESTIONS = (context, builder) -> {
@@ -176,15 +176,15 @@ public class ViciontMediaClient implements ClientModInitializer {
             dispatcher.register(ClientCommandManager.literal("vctvideofc")
                     .then(ClientCommandManager.argument("opacity", IntegerArgumentType.integer(0, 100))
                             .then(ClientCommandManager.argument("overlay", BoolArgumentType.bool())
-                                    .then(ClientCommandManager.argument("fade", StringArgumentType.word()).suggests(FADE_SUGGESTIONS)
+                                    .then(ClientCommandManager.argument("fade", StringArgumentType.string()).suggests(FADE_SUGGESTIONS)
                                             .then(ClientCommandManager.argument("url", StringArgumentType.greedyString())
                                                     .executes(context -> {
                                                         String url = StringArgumentType.getString(context, "url");
                                                         int opacity = IntegerArgumentType.getInteger(context, "opacity");
                                                         boolean overlay = BoolArgumentType.getBool(context, "overlay");
-                                                        boolean hasFade = StringArgumentType.getString(context, "fade").equalsIgnoreCase("fadeon");
+                                                        FadeSpec fade = FadeSpec.parse(StringArgumentType.getString(context, "fade"));
 
-                                                        MediaOrchestrator.process(url, null, -1, 0, "center", opacity, overlay, hasFade);
+                                                        MediaOrchestrator.process(url, null, -1, 0, "center", opacity, overlay, fade.blackFade(), fade.inTicks(), fade.outTicks());
                                                         context.getSource().sendFeedback(Text.literal("§a[ViciontMedia] §fIniciando pantalla completa..."));
                                                         return 1;
                                                     })
@@ -201,7 +201,7 @@ public class ViciontMediaClient implements ClientModInitializer {
                                     .then(ClientCommandManager.argument("pos", StringArgumentType.word()).suggests(POS_SUGGESTIONS)
                                             .then(ClientCommandManager.argument("opacity", IntegerArgumentType.integer(0, 100))
                                                     .then(ClientCommandManager.argument("overlay", BoolArgumentType.bool())
-                                                            .then(ClientCommandManager.argument("fade", StringArgumentType.word()).suggests(FADE_SUGGESTIONS)
+                                                            .then(ClientCommandManager.argument("fade", StringArgumentType.string()).suggests(FADE_SUGGESTIONS)
                                                                     .then(ClientCommandManager.argument("args", StringArgumentType.greedyString())
                                                                             .suggests(SOUND_SUGGESTIONS)
                                                                             .executes(context -> {
@@ -214,8 +214,8 @@ public class ViciontMediaClient implements ClientModInitializer {
                                                                                     boolean looksLikeUrlOrFile = firstPart.startsWith("http") || firstPart.endsWith(".png") || firstPart.endsWith(".jpg") || firstPart.endsWith(".jpeg") || firstPart.endsWith(".gif") || firstPart.endsWith(".mp4");
                                                                                     if (!looksLikeUrlOrFile) { soundId = firstPart; url = parts[1].trim(); }
                                                                                 }
-                                                                                boolean hasFade = StringArgumentType.getString(context, "fade").equalsIgnoreCase("fadeon");
-                                                                                MediaOrchestrator.process(url, soundId, LongArgumentType.getLong(context, "duracion"), IntegerArgumentType.getInteger(context, "size"), StringArgumentType.getString(context, "pos"), IntegerArgumentType.getInteger(context, "opacity"), BoolArgumentType.getBool(context, "overlay"), hasFade);
+                                                                                FadeSpec fade = FadeSpec.parse(StringArgumentType.getString(context, "fade"));
+                                                                                MediaOrchestrator.process(url, soundId, LongArgumentType.getLong(context, "duracion"), IntegerArgumentType.getInteger(context, "size"), StringArgumentType.getString(context, "pos"), IntegerArgumentType.getInteger(context, "opacity"), BoolArgumentType.getBool(context, "overlay"), fade.blackFade(), fade.inTicks(), fade.outTicks());
                                                                                 context.getSource().sendFeedback(Text.literal("§6[ViciontMedia] §fProcesando: §7" + url));
                                                                                 return 1;
                                                                             }))))))
@@ -223,7 +223,7 @@ public class ViciontMediaClient implements ClientModInitializer {
                                             .then(ClientCommandManager.argument("y", IntegerArgumentType.integer())
                                                     .then(ClientCommandManager.argument("opacity", IntegerArgumentType.integer(0, 100))
                                                             .then(ClientCommandManager.argument("overlay", BoolArgumentType.bool())
-                                                                    .then(ClientCommandManager.argument("fade", StringArgumentType.word()).suggests(FADE_SUGGESTIONS)
+                                                                    .then(ClientCommandManager.argument("fade", StringArgumentType.string()).suggests(FADE_SUGGESTIONS)
                                                                             .then(ClientCommandManager.argument("args", StringArgumentType.greedyString())
                                                                                     .suggests(SOUND_SUGGESTIONS)
                                                                                     .executes(context -> {
@@ -237,8 +237,8 @@ public class ViciontMediaClient implements ClientModInitializer {
                                                                                             if (!looksLikeUrlOrFile) { soundId = firstPart; url = parts[1].trim(); }
                                                                                         }
                                                                                         String posCustom = IntegerArgumentType.getInteger(context, "x") + "," + IntegerArgumentType.getInteger(context, "y");
-                                                                                        boolean hasFade = StringArgumentType.getString(context, "fade").equalsIgnoreCase("fadeon");
-                                                                                        MediaOrchestrator.process(url, soundId, LongArgumentType.getLong(context, "duracion"), IntegerArgumentType.getInteger(context, "size"), posCustom, IntegerArgumentType.getInteger(context, "opacity"), BoolArgumentType.getBool(context, "overlay"), hasFade);
+                                                                                        FadeSpec fade = FadeSpec.parse(StringArgumentType.getString(context, "fade"));
+                                                                                        MediaOrchestrator.process(url, soundId, LongArgumentType.getLong(context, "duracion"), IntegerArgumentType.getInteger(context, "size"), posCustom, IntegerArgumentType.getInteger(context, "opacity"), BoolArgumentType.getBool(context, "overlay"), fade.blackFade(), fade.inTicks(), fade.outTicks());
                                                                                         context.getSource().sendFeedback(Text.literal("§6[ViciontMedia] §fProcesando: §7" + url));
                                                                                         return 1;
                                                                                     }))))))))));

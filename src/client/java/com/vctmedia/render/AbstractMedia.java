@@ -23,6 +23,10 @@ public abstract class AbstractMedia {
     public boolean released = false;
     public boolean triggeredEndFade = false;
 
+    public int fadeInTicks = 0;
+    public int fadeOutTicks = 0;
+    public long firstFrameMs = -1;
+
     public AbstractMedia(String url, String soundId, long duration, int size, String pos, int opacity, boolean isOverlay, boolean useFade) {
         this.url = url;
         this.soundId = soundId;
@@ -57,9 +61,50 @@ public abstract class AbstractMedia {
             if (endTime == -1 || endTime > expireTime) {
                 endTime = expireTime;
             }
+        } else if (fadeOutTicks > 0) {
+            // Con fundido por ticks, parar tambien se desvanece en vez de desaparecer de golpe.
+            long expireTime = System.currentTimeMillis() + fadeOutTicks * 50L;
+            if (endTime == -1 || endTime > expireTime) {
+                endTime = expireTime;
+            }
         } else {
             endTime = System.currentTimeMillis();
         }
+    }
+
+    public void setTickFade(int inTicks, int outTicks) {
+        this.fadeInTicks = Math.max(0, inTicks);
+        this.fadeOutTicks = Math.max(0, outTicks);
+    }
+
+    public void markFirstFrame() {
+        if (firstFrameMs == -1) firstFrameMs = System.currentTimeMillis();
+    }
+
+    protected long getRemainingMs() {
+        if (endTime == -1) return -1;
+        return endTime - System.currentTimeMillis();
+    }
+
+    public float getTickFadeAlpha() {
+        if (fadeInTicks <= 0 && fadeOutTicks <= 0) return 1.0f;
+
+        float alpha = 1.0f;
+
+        if (fadeInTicks > 0) {
+            if (firstFrameMs == -1) return 0.0f;
+            long elapsed = System.currentTimeMillis() - firstFrameMs;
+            alpha = Math.min(alpha, elapsed / (fadeInTicks * 50.0f));
+        }
+
+        if (fadeOutTicks > 0) {
+            long remaining = getRemainingMs();
+            if (remaining >= 0) {
+                alpha = Math.min(alpha, remaining / (fadeOutTicks * 50.0f));
+            }
+        }
+
+        return Math.max(0.0f, Math.min(1.0f, alpha));
     }
 
     public boolean isExpired() {
