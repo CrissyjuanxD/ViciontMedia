@@ -41,17 +41,17 @@ dependencies {
 	// Fabric API
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	// ---------------------------------------------------------
-	// CAMBIO 2: Aquí añadimos WaterMedia (Librería de Video)
-	// ---------------------------------------------------------
-	include(modImplementation("maven.modrinth:watermedia:3.0.0.23"))
+	include(modImplementation("maven.modrinth:watermedia:${project.watermedia_version}"))
+	// WaterMedia exige Binaries en el cliente. En producción se instala como mod separado.
+	modClientRuntimeOnly "maven.modrinth:watermedia-binaries:${project.watermedia_version}"
 }
 
 processResources {
 	inputs.property "version", project.version
+	inputs.property "watermedia_version", project.watermedia_version
 
 	filesMatching("fabric.mod.json") {
-		expand "version": inputs.properties.version
+		expand "version": inputs.properties.version, "watermedia_version": inputs.properties.watermedia_version
 	}
 }
 

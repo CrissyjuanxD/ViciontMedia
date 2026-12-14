@@ -4,25 +4,18 @@ import com.vctmedia.ViciontMediaClient;
 import com.vctmedia.util.FadeManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
-import org.watermedia.api.media.MediaAPI;
-import org.watermedia.api.media.MRL;
-import org.watermedia.api.media.players.MediaPlayer;
+import org.watermedia.api.player.PlayerAPI;
+import org.watermedia.api.player.MRL;
+import org.watermedia.api.player.MediaPlayer;
 
 import java.net.URI;
-import java.util.concurrent.CompletableFuture;
 
 public class ImageMedia extends AbstractMedia {
     private MediaPlayer player;
-    private MRL mrl;
     private int loopCount = 0;
     private long lastTime = -1;
 
-    private int cachedWidth = -1;
-    private int cachedHeight = -1;
-    private int cachedTexture = -1;
-    private Boolean cachedHasVideo = null;
     private boolean loadFailed = false;
-    private long loadStartTime = 0;
     private static final long LOAD_TIMEOUT_MS = 15000;
 
     public ImageMedia(String url, String soundId, long duration, int size, String pos, int opacity, boolean isOverlay, boolean useFade) {
@@ -31,52 +24,48 @@ public class ImageMedia extends AbstractMedia {
 
     @Override
     public void loadAsync() {
-        if (loading) return;
+        if (loading || released) return;
         loading = true;
-        CompletableFuture.runAsync(() -> {
-            try {
-                if (released) return;
+        startTime = System.currentTimeMillis();
+        if (duration >= 1000) endTime = startTime + duration;
 
-                URI uri = url.startsWith("http")
-                        ? URI.create(url)
-                        : ViciontMediaClient.MEDIA_DIR.resolve(url).toUri();
-
-                loadStartTime = System.currentTimeMillis();
-                mrl = MediaAPI.mrl(uri);
-
-                if (mrl == null) {
-                    loadFailed = true;
-                    notifyError("No se pudo abrir el medio (MRL nulo): " + url);
-                    return;
-                }
-
-                mrl.subscribe(loaded -> MinecraftClient.getInstance().execute(this::createPlayer));
-
-                this.startTime = System.currentTimeMillis();
-                if (duration >= 1000) this.endTime = startTime + duration;
-            } catch (Exception e) {
-                loadFailed = true;
-                notifyError("Error al cargar: " + e.getMessage());
-                e.printStackTrace();
-            }
-        });
+        try {
+            URI uri = url.startsWith("http")
+                    ? URI.create(url)
+                    : ViciontMediaClient.MEDIA_DIR.resolve(url).toUri();
+            // PlayerAPI resuelve el URI en segundo plano. OpenGL necesita el hilo del cliente.
+            MinecraftClient mc = MinecraftClient.getInstance();
+            PlayerAPI.mrl(uri).subscribe(mrl -> mc.execute(() -> createPlayer(mrl)));
+        } catch (Exception e) {
+            loadFailed = true;
+            notifyError("Error al cargar el medio: " + e.getMessage());
+        }
     }
 
-    private void createPlayer() {
-        if (released || player != null) return;
-        if (mrl == null || !mrl.status().loaded()) return;
+    private void createPlayer(MRL mrl) {
+        if (released || loadFailed || player != null) return;
+        MRL.Status status = mrl.status();
+        if (!status.loaded()) {
+            loadFailed = true;
+            notifyError("WaterMedia no pudo cargar el medio (" + status + "): " + url);
+            return;
+        }
 
         try {
             Thread renderThread = Thread.currentThread();
             MinecraftClient mc = MinecraftClient.getInstance();
-            player = MediaAPI.createPlayer(mrl, 0,
-                    () -> MediaAPI.glEngine(renderThread, mc::execute),
+            player = PlayerAPI.player(mrl,
+                    () -> PlayerAPI.glEngine(renderThread, mc::execute),
                     () -> null);
 
             if (player != null) {
                 boolean shouldRepeat = (maxLoops == -1 || maxLoops > 1);
                 player.repeat(shouldRepeat);
-                player.start();
+                if (!player.start()) {
+                    loadFailed = true;
+                    notifyError("WaterMedia no pudo iniciar la reproducción: " + url);
+                    return;
+                }
                 playMcSound();
             } else {
                 loadFailed = true;
@@ -98,13 +87,6 @@ public class ImageMedia extends AbstractMedia {
         });
     }
 
-    private boolean hasVideo() {
-        if (cachedHasVideo != null) return cachedHasVideo;
-        if (player == null) return false;
-        cachedHasVideo = player.withVideo();
-        return cachedHasVideo;
-    }
-
     @Override
     public int getGlId(float partialTick) {
         if (released) return -1;
@@ -120,7 +102,7 @@ public class ImageMedia extends AbstractMedia {
             }
         }
 
-        if (player != null && hasVideo()) {
+        if (player != null && player.video()) {
             if (maxLoops > 1) {
                 long currentTime = player.time();
                 if (lastTime > 0 && currentTime < lastTime) {
@@ -132,50 +114,37 @@ public class ImageMedia extends AbstractMedia {
                 lastTime = currentTime;
             }
 
-            // Llamada directa sin bloqueos manuales, máxima fluidez.
+            // WaterMedia puede reasignar la textura al cambiar la resolución.
             long tex = player.texture();
-            if (tex > 0) {
-                cachedTexture = (int) tex;
-                if (useFade && size <= 0) {
-                    FadeManager.notifyVideoReady();
-                }
-            }
-            return cachedTexture;
+            if (tex <= 0) return -1;
+            if (useFade && size <= 0) FadeManager.notifyVideoReady();
+            return (int) tex;
         }
         return -1;
     }
 
     @Override
     public int getWidth() {
-        if (cachedWidth > 0) return cachedWidth;
-        if (player != null) {
-            int w = player.width();
-            if (w > 0) cachedWidth = w;
-            return w > 0 ? w : 1;
-        }
-        return 1;
+        return player == null ? 1 : Math.max(1, player.width());
     }
 
     @Override
     public int getHeight() {
-        if (cachedHeight > 0) return cachedHeight;
-        if (player != null) {
-            int h = player.height();
-            if (h > 0) cachedHeight = h;
-            return h > 0 ? h : 1;
-        }
-        return 1;
+        return player == null ? 1 : Math.max(1, player.height());
     }
 
     @Override
     protected boolean checkSpecificExpired() {
         if (loadFailed) return true;
-        if (mrl != null && !mrl.status().loaded() && startTime == -1) {
-            if (System.currentTimeMillis() - loadStartTime > LOAD_TIMEOUT_MS) {
-                loadFailed = true;
-                notifyError("Timeout al cargar el medio (15s): " + url);
-                return true;
-            }
+        if (player == null && System.currentTimeMillis() - startTime > LOAD_TIMEOUT_MS) {
+            loadFailed = true;
+            notifyError("Tiempo de carga agotado: " + url);
+            return true;
+        }
+        if (player != null && player.error()) {
+            loadFailed = true;
+            notifyError("WaterMedia no pudo reproducir el medio: " + url);
+            return true;
         }
         return player != null && player.ended();
     }

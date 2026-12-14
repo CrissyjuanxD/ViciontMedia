@@ -34,7 +34,7 @@
 		"minecraft": "~1.21.11",
 		"java": ">=21",
 		"fabric-api": "*",
-		"watermedia": ">=3.0.0"
+		"watermedia": ">=${watermedia_version} <4"
 	},
 	"suggests": {
 		"watermedia_youtube_extension": "*",

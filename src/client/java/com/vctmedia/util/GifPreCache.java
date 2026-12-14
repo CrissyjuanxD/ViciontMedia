@@ -13,8 +13,8 @@ package com.vctmedia.util;
  */
 
 import com.vctmedia.ViciontMediaClient;
-import org.watermedia.api.media.MediaAPI;
-import org.watermedia.api.media.MRL;
+import org.watermedia.api.player.PlayerAPI;
+import org.watermedia.api.player.MRL;
 
 import java.io.File;
 import java.net.URI;
@@ -48,7 +48,7 @@ public class GifPreCache {
                     if (cache.containsKey(gif.getName())) continue;
                     try {
                         URI uri = gif.toURI();
-                        MRL mrl = MediaAPI.mrl(uri);
+                        MRL mrl = PlayerAPI.mrl(uri);
                         cache.put(gif.getName(), mrl);
                         System.out.println("[VctMedia] GIF MRL pre-cargado: " + gif.getName());
                         Thread.sleep(500);
