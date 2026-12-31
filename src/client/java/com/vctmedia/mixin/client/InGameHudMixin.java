@@ -1,7 +1,6 @@
 package com.vctmedia.mixin.client;
 
 import com.vctmedia.render.MediaOverlay;
-import com.vctmedia.render.TextOverlayRenderer;
 import com.vctmedia.render.FadeRenderer;
 import com.vctmedia.util.FadeManager;
 import com.vctmedia.util.ShaderManager;
@@ -58,8 +57,6 @@ public abstract class InGameHudMixin {
 	}
 
 	private void renderEffectsAndOverlays(DrawContext context, RenderTickCounter tickCounter, MinecraftClient client) {
-		TextOverlayRenderer.render(context, tickCounter);
-
 		MediaOverlay.render(context, tickCounter);
 
 		if (FadeManager.isFading) {
