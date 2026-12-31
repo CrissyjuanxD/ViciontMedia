@@ -26,8 +26,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          jars=(descargas/*.jar)
-          if [ ${#jars[@]} -eq 0 ]; then echo "No hay ningún .jar en descargas"; exit 0; fi
+          todos=(descargas/*.jar)
+          if [ ${#todos[@]} -eq 0 ]; then echo "No hay ningún .jar en descargas"; exit 0; fi
+
+          # Las versiones viejas pueden quedarse en la carpeta: de cada .jar se publica solo la última
+          mapfile -t jars < <(printf '%s\n' "${todos[@]}" | sort -V | awk '{ n = $0; sub(/(-[0-9]+(\.[0-9]+)+)+\.jar$/, "", n); u[n] = $0 } END { for (n in u) print u[n] }' | sort)
 
           # La versión sale del nombre: viciontguis-1.21.11-2.0.0.jar es la 2.0.0 para Minecraft 1.21.11
           version=$(for j in "${jars[@]}"; do basename "$j" .jar | grep -oE '[0-9]+(\.[0-9]+)+$' || true; done | sort -V | tail -1)
